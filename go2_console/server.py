@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import os
@@ -43,6 +44,7 @@ from .learn import (
     step_dynamic,
 )
 from .mission import parse_mission
+from .platform_bridge import Go2PlatformBridge
 from .ros_bridge import RosBridge
 from .session import (
     clean_map_name,
@@ -1706,8 +1708,34 @@ def _along(path, fraction: float) -> tuple[float, float]:
     return float(end[0]), float(end[1])
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Go2 建图与导航本地控制台")
+    parser.add_argument("--port", type=int, default=8770)
+    parser.add_argument(
+        "--platform-url",
+        default=os.environ.get("EDU_PLATFORM_URL", ""),
+        help="可选：教学平台地址（如 https://ai-edu-platform.codemao.cn），开启教室真机授权单向轮询",
+    )
+    parser.add_argument(
+        "--platform-token",
+        default=os.environ.get("EDU_CLASSROOM_TOKEN", ""),
+        help="可选：教学平台 Go2 教室通道的一次性令牌",
+    )
+    args = parser.parse_args(argv)
     CONSOLE.start()
-    server = ThreadingHTTPServer(("127.0.0.1", 8770), Handler)
-    print("Go2 控制台 http://127.0.0.1:8770", flush=True)
-    server.serve_forever()
+    bridge = None
+    if args.platform_url.strip() and args.platform_token.strip():
+        bridge = Go2PlatformBridge(
+            CONSOLE,
+            platform_url=args.platform_url.strip(),
+            token=args.platform_token.strip(),
+        )
+        bridge.start()
+        print(f"已连接教学平台教室授权队列：{args.platform_url.strip()}", flush=True)
+    server = ThreadingHTTPServer(("127.0.0.1", int(args.port)), Handler)
+    print(f"Go2 控制台 http://127.0.0.1:{int(args.port)}", flush=True)
+    try:
+        server.serve_forever()
+    finally:
+        if bridge is not None:
+            bridge.stop()
